@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Django URL Shortener</title>
+
+  <style>
+    :root{
+      --bg: #07070a;
+      --bg2:#0d0d12;
+      --ink:#f4f4ff;
+      --muted: rgba(244,244,255,.72);
+      --line: rgba(244,244,255,.16);
+      --hardline: rgba(244,244,255,.92);
+      --shadow: rgba(0,0,0,.9);
+
+      --accent1:#a7ff1a;
+      --accent2:#8a2be2;
+
+      --danger:#ff3b3b;
+      --success:#1dff8a;
+      --warning:#ffd54a;
+      --info:#53c9ff;
+
+      --radius: 18px;
+      --radius2: 14px;
+      --brut-border: 3px;
+      --brut-shadow: 10px 10px 0 var(--shadow);
+    }
+
+    *{ box-sizing:border-box; }
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      color:var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      background:
+        radial-gradient(900px 500px at 15% 10%, rgba(138,43,226,.25), transparent 55%),
+        radial-gradient(900px 500px at 85% 0%, rgba(167,255,26,.18), transparent 55%),
+        repeating-linear-gradient(135deg, rgba(244,244,255,.045) 0 2px, transparent 2px 10px),
+        linear-gradient(180deg, var(--bg), var(--bg2));
+      min-height: 100%;
+    }
+
+    /* ---------- Toasts (CSS-only dismiss) ---------- */
+    .toast-stack{
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(560px, calc(100vw - 24px));
+      display: grid;
+      gap: 10px;
+      z-index: 1000;
+      padding: 0 2px;
+    }
+    .toast-item{ position: relative; }
+    .toast{
+      display:flex;
+      align-items:flex-start;
+      gap: 12px;
+      padding: 14px 14px;
+      border: var(--brut-border) solid var(--hardline);
+      border-radius: var(--radius2);
+      background: linear-gradient(180deg, rgba(19,19,28,.95), rgba(15,15,22,.92));
+      box-shadow: 8px 8px 0 var(--shadow);
+      backdrop-filter: blur(6px);
+    }
+    .toast__dot{
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      margin-top: 4px;
+      border: 2px solid var(--hardline);
+      background: var(--info);
+      flex: 0 0 auto;
+    }
+    .toast__text{
+      font-size: 14px;
+      line-height: 1.35;
+      color: var(--ink);
+      flex: 1 1 auto;
+      word-break: break-word;
+    }
+    .toast__close{
+      flex: 0 0 auto;
+      display:grid;
+      place-items:center;
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      border: 2px solid var(--hardline);
+      background: rgba(255,255,255,.06);
+      color: var(--ink);
+      cursor: pointer;
+      user-select:none;
+    }
+    .toast__close:focus-visible{
+      outline: 3px solid var(--accent1);
+      outline-offset: 3px;
+    }
+    .toast--error .toast__dot{ background: var(--danger); }
+    .toast--success .toast__dot{ background: var(--success); }
+    .toast--warning .toast__dot{ background: var(--warning); }
+    .toast--info .toast__dot{ background: var(--info); }
+    .toast-dismiss:checked + .toast{ display:none; }
+
+    @media (prefers-reduced-motion: no-preference){
+      .toast{ animation: toast-in 220ms cubic-bezier(.2,.9,.2,1); }
+      @keyframes toast-in{
+        from{ transform: translateY(-10px) scale(.98); opacity: .0; }
+        to{ transform: translateY(0) scale(1); opacity: 1; }
+      }
+    }
+
+    /* ---------- Layout shell ---------- */
+    .wrap{
+      width: min(1120px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0 34px;
+      min-height: 100vh;
+      display: grid;
+      align-content: center;
+      gap: 18px;
+    }
+
+    /* Top bar (only visible when authenticated) */
+    .topbar{
+      display:flex;
+      align-items:center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border: var(--brut-border) solid var(--hardline);
+      border-radius: var(--radius);
+      background: linear-gradient(180deg, rgba(19,19,28,.70), rgba(15,15,22,.65));
+      box-shadow: 8px 8px 0 var(--shadow);
+      backdrop-filter: blur(8px);
+    }
+    .brand{
+      display:flex;
+      align-items:center;
+      gap: 10px;
+      user-select:none;
+      min-width: 0;
+    }
+    .brand__mark{
+      width: 14px; height: 14px;
+      border: 2px solid var(--hardline);
+      box-shadow: 3px 3px 0 var(--shadow);
+      background: linear-gradient(135deg, var(--accent1), var(--accent2));
+      transform: rotate(8deg);
+      flex: 0 0 auto;
+    }
+    .brand__name{
+      font-weight: 900;
+      letter-spacing: .16em;
+      font-size: 13px;
+      color: rgba(244,244,255,.92);
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 60vw;
+    }
+
+    /* Profile circle + logout menu (no JS, uses <details>) */
+    .profile{
+      position: relative;
+    }
+    .profile details{
+      position: relative;
+    }
+    .profile summary{
+      list-style: none;
+      cursor: pointer;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      width: 42px; height: 42px;
+      border-radius: 999px;
+      border: var(--brut-border) solid var(--hardline);
+      box-shadow: 6px 6px 0 var(--shadow);
+      background: linear-gradient(135deg, rgba(167,255,26,.92), rgba(138,43,226,.92));
+      color: #0b0b0d;
+      font-weight: 1000;
+      letter-spacing: .02em;
+      user-select:none;
+    }
+    .profile summary::-webkit-details-marker{ display:none; }
+    .profile summary:focus-visible{
+      outline: 3px solid var(--accent1);
+      outline-offset: 4px;
+    }
+    .menu{
+      position:absolute;
+      right: 0;
+      margin-top: 10px;
+      width: 240px;
+      border: var(--brut-border) solid var(--hardline);
+      border-radius: var(--radius2);
+      background: linear-gradient(180deg, rgba(19,19,28,.95), rgba(15,15,22,.92));
+      box-shadow: 10px 10px 0 var(--shadow);
+      padding: 10px;
+      z-index: 20;
+    }
+    .menu__who{
+      padding: 10px 10px 8px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,.04);
+      margin-bottom: 10px;
+    }
+    .menu__who b{
+      display:block;
+      font-size: 14px;
+      margin-bottom: 2px;
+    }
+    .menu__who span{
+      color: var(--muted);
+      font-size: 12px;
+      word-break: break-word;
+    }
+    .menu__btn{
+      width: 100%;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: var(--brut-border) solid var(--hardline);
+      background: rgba(255,255,255,.06);
+      color: var(--ink);
+      font-weight: 900;
+      cursor:pointer;
+      box-shadow: 6px 6px 0 var(--shadow);
+      transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+    }
+    .menu__btn:hover{ filter: brightness(1.05); transform: translate(-2px,-2px); box-shadow: 8px 8px 0 var(--shadow); }
+    .menu__btn:active{ transform: translate(0,0); box-shadow: 5px 5px 0 var(--shadow); }
+    .menu__btn:focus-visible{
+      outline: 3px solid var(--accent1);
+      outline-offset: 4px;
+    }
+
+    /* ---------- Cards / components ---------- */
+    .card{
+      border: var(--brut-border) solid var(--hardline);
+      border-radius: var(--radius);
+      background: linear-gradient(180deg, rgba(19,19,28,.90), rgba(15,15,22,.88));
+      box-shadow: var(--brut-shadow);
+      padding: 22px;
+    }
+    .headline{
+      text-align:center;
+      margin: 0;
+    }
+    .headline h1{
+      margin: 0;
+      font-size: clamp(28px, 3.2vw, 40px);
+      letter-spacing: -0.03em;
+      line-height: 1.02;
+    }
+    .headline p{
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .pillrow{
+      display:flex;
+      flex-wrap: wrap;
+      justify-content:center;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .pill{
+      border: 2px solid var(--hardline);
+      border-radius: 999px;
+      padding: 8px 12px;
+      background: rgba(255,255,255,.05);
+      font-size: 12px;
+      color: rgba(244,244,255,.86);
+      box-shadow: 5px 5px 0 var(--shadow);
+      user-select:none;
+    }
+
+    .actions{
+      display:flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content:center;
+      margin-top: 18px;
+    }
+    .btn{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      gap: 8px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: var(--brut-border) solid var(--hardline);
+      background: linear-gradient(135deg, rgba(167,255,26,.95), rgba(138,43,226,.95));
+      color: #0b0b0d;
+      font-weight: 1000;
+      letter-spacing: .03em;
+      cursor:pointer;
+      box-shadow: 8px 8px 0 var(--shadow);
+      transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+      text-decoration:none;
+      min-width: 160px;
+      text-align:center;
+    }
+    .btn:hover{ filter: brightness(1.05); transform: translate(-2px,-2px); box-shadow: 10px 10px 0 var(--shadow); }
+    .btn:active{ transform: translate(0,0); box-shadow: 6px 6px 0 var(--shadow); }
+    .btn:focus-visible{
+      outline: 3px solid var(--accent1);
+      outline-offset: 4px;
+    }
+
+    .btn--ghost{
+      background: rgba(255,255,255,.06);
+      color: var(--ink);
+    }
+
+    /* Authenticated main grid */
+    .grid{
+      display:grid;
+      grid-template-columns: 1fr 1.05fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 960px){
+      .grid{ grid-template-columns: 1fr; }
+      .wrap{ align-content: start; padding-top: 22px; }
+    }
+
+    /* Form styling */
+    form{ margin: 0; }
+    .stack{ display:grid; gap: 12px; }
+    .row{ display:grid; gap: 8px; }
+    label{
+      font-size: 13px;
+      color: rgba(244,244,255,.86);
+      letter-spacing: .02em;
+    }
+    .input{
+      width:100%;
+      padding: 12px 12px;
+      border-radius: 12px;
+      border: 2px solid var(--hardline);
+      background: rgba(0,0,0,.25);
+      color: var(--ink);
+      outline: none;
+    }
+    .input::placeholder{ color: rgba(244,244,255,.40); }
+    .input:focus-visible{
+      border-color: var(--accent1);
+      box-shadow: 0 0 0 4px rgba(167,255,26,.18);
+    }
+    .help{
+      font-size: 12px;
+      color: rgba(244,244,255,.60);
+      line-height: 1.35;
+    }
+
+    .section-title{
+      display:flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .section-title h2{
+      margin: 0;
+      font-size: 16px;
+      letter-spacing: .02em;
+    }
+    .section-title span{
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    /* Result panel */
+    .result{
+      border: 2px solid var(--hardline);
+      border-radius: var(--radius2);
+      padding: 14px;
+      background: rgba(255,255,255,.04);
+      box-shadow: 7px 7px 0 var(--shadow);
+      display:grid;
+      gap: 12px;
+    }
+    .result__row{
+      display:flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items:center;
+    }
+    .chip{
+      border: 2px solid var(--hardline);
+      border-radius: 999px;
+      padding: 8px 12px;
+      background: rgba(0,0,0,.22);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: .03em;
+    }
+    .qr{
+      width: 180px;
+      max-width: 60vw;
+      border-radius: 14px;
+      border: 2px solid var(--hardline);
+      box-shadow: 7px 7px 0 var(--shadow);
+      background: rgba(255,255,255,.03);
+      padding: 8px;
+    }
+
+    /* Table */
+    .table-wrap{
+      border: 2px solid var(--hardline);
+      border-radius: var(--radius2);
+      overflow: hidden;
+      box-shadow: 7px 7px 0 var(--shadow);
+      background: rgba(0,0,0,.18);
+    }
+    table{
+      width:100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    thead th{
+      text-align:left;
+      padding: 12px;
+      border-bottom: 2px solid var(--hardline);
+      background: rgba(255,255,255,.06);
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    tbody td{
+      padding: 12px;
+      border-bottom: 1px solid rgba(244,244,255,.12);
+      vertical-align: top;
+    }
+    tbody tr:hover{
+      background: rgba(255,255,255,.04);
+    }
+    .link{
+      color: var(--ink);
+      font-weight: 900;
+      text-decoration: none;
+      border-bottom: 2px solid rgba(244,244,255,.30);
+      word-break: break-word;
+    }
+    .link:hover{ border-bottom-color: var(--accent1); }
+    .mono{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    .btn-mini{
+      padding: 10px 10px;
+      border-radius: 12px;
+      border: 2px solid var(--hardline);
+      background: rgba(255,255,255,.06);
+      color: var(--ink);
+      font-weight: 1000;
+      cursor:pointer;
+      box-shadow: 6px 6px 0 var(--shadow);
+      transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+      width: 100%;
+    }
+    .btn-mini:hover{ filter: brightness(1.05); transform: translate(-2px,-2px); box-shadow: 8px 8px 0 var(--shadow); }
+    .btn-mini:active{ transform: translate(0,0); box-shadow: 5px 5px 0 var(--shadow); }
+    .btn-mini:focus-visible{
+      outline: 3px solid var(--accent1);
+      outline-offset: 4px;
+    }
+
+    .empty{
+      padding: 18px;
+      color: rgba(244,244,255,.72);
+      text-align:center;
+    }
+
+    /* Make the top bar sit above the rest of the page */
+    .topbar{
+      position: relative;
+      z-index: 200;      /* higher than your cards */
+      isolation: isolate; /* stabilizes stacking with effects like backdrop-filter */
+    }
+
+    /* Ensure the profile + dropdown can stack above everything */
+    .profile{
+      position: relative;
+      z-index: 210;
+    }
+    .profile details{
+      position: relative;
+    }
+
+    /* When open, put the summary and menu in a clear stacking order */
+    .profile details[open] > summary{
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Click-outside-to-close overlay (also prevents selecting content behind) */
+    .profile details[open] > summary::before{
+      content: "";
+      position: fixed;
+      inset: 0;
+      cursor: default;
+      /* transparent overlay; sits behind the menu but above the page */
+    }
+
+    /* The dropdown itself above the overlay */
+    .profile details[open] .menu{
+      z-index: 3;
+    }
+
+    /* Optional: stop annoying text-selection on the avatar + button */
+    .profile summary,
+    .menu__btn{
+      -webkit-user-select: none;
+      user-select: none;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- {# Toasts: show Django messages (errors/info/success/warning) #} -->
+  {% if messages %}
+    <div class="toast-stack" role="status" aria-live="polite" aria-atomic="true">
+      {% for message in messages %}
+        <div class="toast-item">
+          <input class="toast-dismiss" type="checkbox" id="toast-home-{{ forloop.counter }}" hidden />
+          <div class="toast toast--{{ message.level_tag }}">
+            <div class="toast__dot" aria-hidden="true"></div>
+            <div class="toast__text">{{ message }}</div>
+            <label class="toast__close" for="toast-home-{{ forloop.counter }}" aria-label="Dismiss notification">✕</label>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="wrap">
+
+    {% if user.is_authenticated %}
+
+      <!-- Top bar -->
+      <div class="topbar">
+        <div class="brand" aria-label="App brand">
+          <div class="brand__mark" aria-hidden="true"></div>
+          <div class="brand__name">URL SHORTENER</div>
+        </div>
+
+        <!-- Top-right circle + logout -->
+        <div class="profile">
+          <details>
+            <summary aria-label="Account menu">
+              {{ user.username|first|upper }}
+            </summary>
+            <div class="menu" role="menu" aria-label="Account options">
+              <div class="menu__who">
+                <b>{{ user.username }}</b>
+                <span>Signed in</span>
+              </div>  
+              <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="menu__btn" type="submit">Logout</button>
+              </form>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Main authenticated grid -->
+      <div class="grid">
+
+        <!-- Left: shorten form + latest result -->
+        <section class="card" aria-label="Shorten a URL">
+          <div class="section-title">
+            <h2>Shorten a URL</h2>
+          </div>
+
+          <!-- POST this to your shorten view (or keep action="" if your home view handles it) -->
+          <form method="post" action="">
+            {% csrf_token %}
+            <div class="stack">
+              <div class="row">
+                <label for="id_original_url">URL</label>
+                <input
+                  class="input"
+                  id="id_original_url"
+                  name="original_url"
+                  type="url"
+                  placeholder="https://example.com/something/long"
+                  required
+                />
+                <div class="help">Paste any valid URL. We’ll generate a short one.</div>
+              </div>
+
+              <div class="row">
+                <label for="id_alias">Alias (optional)</label>
+                <input
+                  class="input"
+                  id="id_alias"
+                  name="alias"
+                  type="text"
+                  placeholder="my-custom-alias"
+                />
+                <div class="help">Optional custom slug. Leave empty for auto.</div>
+              </div>
+
+              <button class="btn" type="submit">Shorten</button>
+            </div>
+          </form>
+
+          <!-- Latest output from backend -->
+          {% if alias and original_url %}
+            <div style="height:14px"></div>
+
+            <div class="result" aria-label="Shortened URL result">
+              <div class="result__row">
+                <span class="chip">NEW</span>
+                <span class="help">Copy the link: select & copy.</span>
+              </div>
+
+              <div class="row">
+                <label for="id_short_url">Shortened URL</label>
+                <input class="input mono" id="id_short_url" type="text" value="{{ alias }}" readonly />
+              </div>
+
+              <div class="result__row" style="justify-content: space-between;">
+                <div>
+                  {% if preview_src %}
+                    <img class="qr" src="{{ preview_src }}" alt="QR code for shortened URL" />
+                  {% endif %}
+                </div>
+
+                <div style="flex:1 1 220px; min-width: 220px; display:grid; gap: 10px;">
+                  <div class="help">
+                    Want the QR image? Download it.
+                  </div>
+
+                  <!-- Download QR (button must be a form submit). Adjust action/fields to match your view. -->
+                  <form method="post" action="{% url 'download_qr' %}" target="_blank">
+                    {% csrf_token %}
+                    <input type="hidden" name="original_url" value="{{ original_url }}">
+                    <button class="btn btn--ghost" type="submit">Download QR</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          {% endif %}
+        </section>
+
+        <!-- Right: analytics table -->
+        <section class="card" aria-label="Your links">
+          <div class="section-title">
+            <h2>Your links</h2>
+          </div>
+
+          <div class="table-wrap" aria-label="Links table">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 52%;">Original URL</th>
+                  <th style="width: 30%;">Shortened URL</th>
+                  <th style="width: 18%;">Clicks</th>
+                  <th style="width: 18%;">QR</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {% if user_urls %}
+                  {% for link in user_urls %}
+                    <tr>
+                      <td>
+                        <a class="link" href="{{ link.original_url }}" target="_blank" rel="noreferrer">
+                          {{ link.original_url }}
+                        </a>
+                      </td>
+                      <td class="mono">
+                        <a class="link" href="{% url 'redirect_view' link.alias %}" target="_blank" rel="noreferrer">
+                          {% url 'redirect_view' link.alias %}
+                        </a>
+                      </td>
+                      <td>
+                        {{ link.clicks }}
+                      </td>
+                      <td>
+                        <!-- Per-row QR download button (form). Adjust action/fields to match your view. -->
+                        <form method="post" action="{% url 'download_qr' %}" target="_blank">
+                          {% csrf_token %}
+                          <input type="hidden" name="original_url" value="{{ link.original_url }}">
+                          <button class="btn-mini" type="submit">Download</button>
+                        </form>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                {% else %}
+                  <tr>
+                    <td colspan="3" class="empty">
+                      No links yet — shorten your first URL on the left.
+                    </td>
+                  </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+    {% else %}
+
+      <!-- Logged-out hero (centered) -->
+      <section class="card" aria-label="Welcome">
+        <header class="headline">
+          <h1>Short links. Big energy.</h1>
+          <p>
+            A Django based URL shortener with QR codes and link analytics.
+            Log in to create, track, and download.
+          </p>
+        </header>
+
+        <div class="pillrow" aria-hidden="true">
+          <div class="pill">⚡ Instant short links</div>
+          <div class="pill">📈 Per-user analytics</div>
+          <div class="pill">🔳 QR codes</div>
+          <div class="pill">🔒 Secure authentication</div>
+        </div>
+
+        <div class="actions">
+          <a class="btn" href="{% url 'login' %}">Log in</a>
+          <a class="btn btn--ghost" href="{% url 'signup' %}">Sign up</a>
+        </div>
+      </section>
+
+    {% endif %}
+  </div>
+</body>
+</html>
